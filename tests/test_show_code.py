@@ -64,3 +64,15 @@ def test_an_empty_record_says_so():
 def test_a_wrong_step_is_refused(code, imports):
     with pytest.raises(ValueError):
         CodeRecorder().record("project.word()", code, imports=imports)
+
+
+def test_a_hi_call_over_several_lines_stays_a_comment(tmp_path):
+    recorder = _recorder()
+    recorder.record('project.train_model(\n    "random forest",\n    rebalance="weights")\nimport os; os.remove("x")',
+                    "print('trained')")
+    text = recorder.text()
+    assert '#     "random forest",' in text and '# import os; os.remove("x")' in text
+    assert "\nimport os" not in text
+    result = subprocess.run([sys.executable, "-c", text], capture_output=True, text=True, timeout=300, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["trained"]

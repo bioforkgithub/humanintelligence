@@ -51,6 +51,11 @@ class CodeRecorder:
                 raise ValueError(f"Not an import line: {line!r}")
         step = Step(said=said.strip(), code=code, imports=imports)
         self._steps.append(step)
+        try:
+            ast.parse(self.text())  # the whole script, with this step, must still be valid Python
+        except SyntaxError as error:
+            self._steps.pop()
+            raise ValueError(f"show_code() would not be valid Python after this step: {error}") from error
         return step
 
     def copy(self) -> CodeRecorder:
@@ -78,7 +83,9 @@ class CodeRecorder:
             if imports:
                 parts.append("\n".join(imports))
             for step in self._steps:
-                parts.append(f"# {step.said}\n{step.code}" if step.code else f"# {step.said}")
+                # every line of the hi call is a comment, also when the learner wrote it over several lines
+                said = "\n".join(f"# {line}".rstrip() for line in step.said.splitlines() or [""])
+                parts.append(f"{said}\n{step.code}" if step.code else said)
         else:
             parts.append("# Nothing has been done yet.")
         return "\n\n".join(parts) + "\n"

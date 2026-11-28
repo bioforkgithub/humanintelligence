@@ -8,4 +8,20 @@ import humanintelligence as hi
 hi.about()
 ```
 
-This is an early release: the package is in planning and has no machine-learning words yet.
+**Early development.** This version holds the groundwork only: plain error and install messages, the record
+behind `show_code()`, the checks that will compare each word with the library it calls, and privacy tests. It
+has no machine-learning words yet.
+
+## Install
+
+```text
+pip install humanintelligence
+```
+
+The optional parts `[boost]`, `[deep]`, `[text]`, `[maps]` and `[all]` only install libraries for words that
+are still to come.
+
+## Privacy
+
+humanintelligence sends nothing over the network, keeps no logs and writes no file you did not ask for. Tests
+check this on every change.

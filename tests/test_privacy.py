@@ -9,7 +9,8 @@ read the source (static checks), so they do not depend on which optional librari
 (c) the source writes no file, except in the words that save a file the learner names (none yet);
 (d) the source does not log, and importing hi adds no log handler and writes nothing;
 (e) the library code of the underneath registry (run by the tests, shown in the manual) has no network code;
-(f) the whole test suite runs with outgoing connections blocked (tests/conftest.py), and that guard is checked here.
+(f) the whole test suite runs with the network, new processes and stray writes blocked (tests/conftest.py;
+    tests/test_guard.py checks that guard).
 """
 
 from __future__ import annotations
@@ -346,6 +347,7 @@ def _run(tmp_path, body):
     return result, folders
 
 
+@pytest.mark.starts_subprocess
 def test_importing_hi_adds_no_log_and_writes_nothing(tmp_path):
     body = textwrap.dedent('''
         import logging
@@ -384,20 +386,3 @@ def test_the_library_code_of_the_registry_has_no_network_code_or_downloads(tmp_p
             files.append(path)
     found = _network_code(files, tmp_path) + _download_code(files, tmp_path)
     assert not found, found
-
-
-# ---------------------------------------------------------------- (f) the network guard of the whole test suite
-def test_the_suite_runs_with_the_network_blocked():
-    import socket
-
-    import conftest
-
-    before = len(conftest.NETWORK["attempts"])
-    with pytest.raises(conftest.NetworkBlocked):
-        socket.create_connection(("example.org", 443), timeout=1)
-    with pytest.raises(conftest.NetworkBlocked):
-        socket.socket().connect(("93.184.215.14", 80))
-    with pytest.raises(conftest.NetworkBlocked):  # not even this computer: hi has no network use at all
-        socket.socket().connect(("127.0.0.1", 80))
-    assert len(conftest.NETWORK["attempts"]) == before + 3
-    del conftest.NETWORK["attempts"][before:]  # the guard worked; this test itself passes

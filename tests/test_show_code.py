@@ -31,6 +31,7 @@ def test_the_script_has_the_imports_once_then_each_step_under_its_hi_line():
     assert "    x, y" not in text  # the code is written without its indent
 
 
+@pytest.mark.starts_subprocess
 def test_the_script_runs_on_its_own_with_the_library(tmp_path):
     recorder = _recorder()
     recorder.record("project.show_split()", "print(len(x_train), len(x_test))")
@@ -66,6 +67,7 @@ def test_a_wrong_step_is_refused(code, imports):
         CodeRecorder().record("project.word()", code, imports=imports)
 
 
+@pytest.mark.starts_subprocess
 def test_a_hi_call_over_several_lines_stays_a_comment(tmp_path):
     recorder = _recorder()
     recorder.record('project.train_model(\n    "random forest",\n    rebalance="weights")\nimport os; os.remove("x")',

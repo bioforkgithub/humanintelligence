@@ -146,6 +146,7 @@ def test_pip_name_strips_versions_and_markers():
     assert _optional.pip_name("spacy[lookups]>=3.7; python_version<'3.14'") == "spacy"
 
 
+@pytest.mark.starts_subprocess
 def test_importing_hi_loads_no_machine_learning_library():
     """import humanintelligence stays light: the libraries are imported by the words that need them."""
     heavy = sorted(_optional.LIBRARIES)

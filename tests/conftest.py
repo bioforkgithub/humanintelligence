@@ -24,6 +24,7 @@ Only loopback sockets made by socket.socketpair() are allowed: on Windows it con
 and asyncio needs it for its event loop. They are counted, not hidden.
 """
 
+import ntpath
 import os
 import sys
 import threading
@@ -163,12 +164,18 @@ def _refuse_runtime(what):
 _WINDOWS_VER = {'/c "ver"', '/c "command /c ver"', '/c "cmd /c ver"'}
 
 
+def _program_name(path: str) -> str:
+    """The program's file name, on every platform: ntpath splits on both / and backslash, so the same exact commands
+    are recognised (and the same near misses refused) on Linux, macOS and Windows."""
+    return ntpath.basename(path)
+
+
 def _known_helper(executable, args) -> bool:
     if isinstance(args, (list, tuple)) and args:
-        program = os.path.basename(os.fsdecode(executable or args[0]))
+        program = _program_name(os.fsdecode(executable or args[0]))
         return (program in ("fc-list", "fc-list.exe") and len(args) <= 2
                 and all(str(a).startswith("--format=") for a in args[1:]))
-    if isinstance(args, str) and executable and os.path.basename(os.fsdecode(executable)).lower() == "cmd.exe":
+    if isinstance(args, str) and executable and _program_name(os.fsdecode(executable)).lower() == "cmd.exe":
         command = args[len(executable):].strip() if args.lower().startswith(os.fsdecode(executable).lower()) else ""
         return command in _WINDOWS_VER
     return False

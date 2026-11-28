@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "humanintelligence"
 version = "0.0.1"
-description = "Plain-English words for machine learning, deep learning and AI in Python (early development). Import as hi."
+description = "Plain-English words for machine learning, deep learning and AI (early development). Import as hi."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,12 +13,37 @@ requires-python = ">=3.11"
 authors = [{ name = "bioforkgithub" }]
 keywords = ["machine learning", "deep learning", "education"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Topic :: Education",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Keep in step with BASE and EXTRAS in src/humanintelligence/_optional.py (tests/test_optional.py checks it)
+dependencies = [
+    "scikit-learn>=1.5",
+    "imbalanced-learn>=0.12",
+    "simplydata>=0.2",
+    "shap>=0.45",
+    "optuna>=3.6",
+    "skops>=0.10",
+]
+
+[project.optional-dependencies]
+boost = ["xgboost>=2.0", "lightgbm>=4.0"]
+deep = ["torch>=2.2", "lightning>=2.2", "torchvision>=0.17"]
+text = ["spacy>=3.7", "scispacy>=0.5.4"]
+maps = ["umap-learn>=0.5.5"]
+all = [
+    "xgboost>=2.0",
+    "lightgbm>=4.0",
+    "torch>=2.2",
+    "lightning>=2.2",
+    "torchvision>=0.17",
+    "spacy>=3.7",
+    "scispacy>=0.5.4",
+    "umap-learn>=0.5.5",
 ]
 
 [tool.hatch.build.targets.wheel]

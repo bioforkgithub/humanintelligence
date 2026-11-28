@@ -122,6 +122,13 @@ def test_an_entry_with_nothing_to_compare_needs_a_note():
     (dict(tolerance=-1.0), "cannot be negative"),
     (dict(names={"a": "b"}), "only for compare='table'"),
     (dict(code={"scikit-learn": "x = ("}), "not valid Python"),
+    (dict(ours="x = ("), "hi code is not valid Python"),
+    (dict(code="1"), "must be a dict"),
+    (dict(code={"plain Python": 1}), "must be text"),
+    (dict(ours="x = 1"), "must end with the line that gives the result"),
+    (dict(code={"plain Python": "x = 1"}), "must end with the line that gives the result"),
+    (dict(compare="table", code={"pandas": "frame = 1"}), "must end with the line that gives the result"),
+    (dict(compare="none", note="hi's own work."), "runs no library code"),
 ])
 def test_a_wrong_entry_is_refused(fields, says):
     settings = dict(word="probe.value", ours="1", code={"plain Python": "1"}) | fields
@@ -139,7 +146,7 @@ def test_a_word_cannot_have_two_entries():
 
 
 def test_the_underneath_line_names_the_library_calls_in_order():
-    entry = Entry(word="probe.value", ours="1", code={
+    entry = Entry(word="probe.printed", ours="1", compare="printed", code={
         "scikit-learn": """
             from sklearn.model_selection import train_test_split, cross_validate
             x_train, x_test = train_test_split(x, test_size=0.2, random_state=1)
@@ -155,3 +162,75 @@ def test_the_underneath_line_names_the_library_calls_in_order():
 def test_every_compare_kind_is_explained():
     assert set(COMPARE_KINDS) == {"value", "table", "printed", "none"}
     assert all(text for text in COMPARE_KINDS.values())
+
+
+# ---------------------------------------------------------------- checks that must not pass on nothing
+def test_run_block_refuses_code_without_a_result_line_when_a_value_is_needed():
+    from humanintelligence._underneath.check import run_block
+
+    with pytest.raises(ValueError, match="must end with the line that gives the result"):
+        run_block("x = 1", needs_value=True)
+    assert run_block("print('hi')") == (None, "hi\n")
+
+
+def test_a_value_of_none_is_not_a_match():
+    entry = Entry(word="probe.value", ours="None", code={"plain Python": "None"})
+    with pytest.raises(AssertionError, match="nothing to compare"):
+        check_entry(entry)
+
+
+def test_printed_needs_at_least_one_library_line():
+    entry = Entry(word="probe.printed", ours="print('Kept 2 rows aside.')", code={"plain Python": "x = 1"},
+                  compare="printed")
+    with pytest.raises(AssertionError, match="prints nothing"):
+        check_entry(entry)
+
+
+@pytest.mark.parametrize("hi_line, library_line, same", [
+    ("score 0.85", "0.8", False),
+    ("average precision 0.81 (0.72 to 0.88)", "average precision 0.81", False),
+    ("recall 0.80", "recall 0.8", True),
+    ("Rows: 8 training, 2 test", "Rows: 8 training, 2 test  ", True),
+    ("Rows: 8 training, 2 test", "Rows: 9 training, 2 test", False),
+])
+def test_printed_lines_are_matched_whole_with_numbers_by_value(hi_line, library_line, same):
+    entry = Entry(word="probe.printed", ours=f"print({hi_line!r})", code={"plain Python": f"print({library_line!r})"},
+                  compare="printed")
+    if same:
+        assert check_entry(entry) == 1
+    else:
+        with pytest.raises(AssertionError, match="does not print"):
+            check_entry(entry)
+
+
+def test_row_labels_count_unless_both_tables_number_their_rows():
+    table = "import pandas as pd\npd.DataFrame({'n': [1, 2]}, index=[%s])"
+    same = Entry(word="probe.table", ours=table % "'a', 'b'", code={"pandas": table % "'a', 'b'"}, compare="table")
+    assert check_entry(same) == 1
+    other = Entry(word="probe.table", ours=table % "'a', 'b'", code={"pandas": table % "'b', 'a'"}, compare="table")
+    with pytest.raises(AssertionError, match="differ"):
+        check_entry(other)
+    numbered = Entry(word="probe.table", ours="import pandas as pd\npd.DataFrame({'n': [1, 2]}).iloc[0:2]",
+                     code={"pandas": "import pandas as pd\npd.DataFrame({'n': [1, 2]})"}, compare="table")
+    assert check_entry(numbered) == 1
+
+
+@pytest.mark.parametrize("ours, theirs, says", [
+    ("[[1, 2], [3]]", "[[1, 2], [3]]", "cannot be compared"),
+    ("[True, False]", "[1, 0]", "yes/no"),
+])
+def test_odd_values_fail_with_the_entry_named(ours, theirs, says):
+    entry = Entry(word="probe.value", ours=ours, code={"plain Python": theirs})
+    with pytest.raises(AssertionError, match=f"probe.value: hi and plain Python differ: .*{says}"):
+        check_entry(entry)
+
+
+def test_the_checking_code_has_no_assert_statements():
+    """python -O removes assert statements, which would make every check pass; check.py raises explicitly."""
+    import ast
+    import inspect
+
+    from humanintelligence._underneath import check
+
+    tree = ast.parse(inspect.getsource(check))
+    assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]

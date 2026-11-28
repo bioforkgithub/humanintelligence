@@ -63,20 +63,31 @@ class Entry:
     def __post_init__(self) -> None:
         if self.compare not in COMPARE_KINDS:
             raise ValueError(f"{self.key}: compare={self.compare!r} is not one of {sorted(COMPARE_KINDS)}")
+        if not isinstance(self.code, dict):
+            raise ValueError(f"{self.key}: code must be a dict {{library: code}}, not {type(self.code).__name__}")
         if self.compare == "none":
             if not self.note:
                 raise ValueError(f"{self.key}: an entry with compare='none' needs a note")
+            if self.code:
+                raise ValueError(f"{self.key}: an entry with compare='none' runs no library code; give a note only")
         elif not self.code:
             raise ValueError(f"{self.key}: an entry needs library code (or compare='none' with a note)")
         if self.tolerance < 0:
             raise ValueError(f"{self.key}: the tolerance cannot be negative")
         if self.names and self.compare != "table":
             raise ValueError(f"{self.key}: names= is only for compare='table'")
-        for library, source in self.code.items():
+        for what, source in [("hi", self.ours), *self.code.items()]:
+            if not isinstance(source, str):
+                raise ValueError(f"{self.key}: the {what} code must be text")
             try:
-                ast.parse(textwrap.dedent(source))
+                tree = ast.parse(textwrap.dedent(source))
             except SyntaxError as error:
-                raise ValueError(f"{self.key}: the {library} code is not valid Python: {error}") from error
+                raise ValueError(f"{self.key}: the {what} code is not valid Python: {error}") from error
+            # value and table compare the result of the last line: it must be an expression, or the check would
+            # compare None with None
+            if self.compare in ("value", "table") and not (tree.body and isinstance(tree.body[-1], ast.Expr)):
+                raise ValueError(f"{self.key}: the {what} code must end with the line that gives the result "
+                                 "(an expression, not an assignment)")
 
     @property
     def key(self) -> str:

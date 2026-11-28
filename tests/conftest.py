@@ -9,7 +9,9 @@ whole run. What it sees, and what it does not:
   connect, sendto, getaddrinfo, a bind to anything but this computer, urllib requests; and, while a test runs,
   files opened for writing outside the test's temporary folders, and new processes (subprocess, os.system,
   os.exec*, os.spawn*, os.posix_spawn). Tests marked starts_subprocess may start processes; the processes they
-  start are guarded by tests/test_privacy.py on their own.
+  start are guarded by tests/test_privacy.py on their own. Before any test, the libraries the tests use are
+  loaded once (font cache, Windows version), and only two helper commands libraries start by themselves are
+  allowed, by their exact command, and recorded: fc-list --format=... and cmd.exe /c "ver".
 - Proxy variables point every library that honours them at a dead address (port 9 on this computer), with no
   exceptions (no_proxy is cleared).
 - Not seen: network code written in C, C++ or Rust that does not go through Python's socket module and raises no
@@ -37,7 +39,7 @@ for _name in ("no_proxy", "NO_PROXY"):
 import socket  # noqa: E402
 
 NETWORK = {"attempts": [], "socketpairs": 0}
-RUNTIME = {"active": False, "subprocess allowed": False, "write roots": [], "attempts": []}
+RUNTIME = {"active": False, "subprocess allowed": False, "write roots": [], "attempts": [], "helpers": []}
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _LOCAL = threading.local()
 
@@ -154,6 +156,24 @@ def _refuse_runtime(what):
     raise RuntimeBlocked(f"not allowed in a test: {what}")
 
 
+# Two helper programs that libraries start by themselves on first use, allowed by their exact command only (and
+# recorded in RUNTIME["helpers"]): matplotlib lists the fonts with fc-list when it builds its font cache (Linux,
+# macOS), and Python's platform module asks Windows for its version with cmd.exe /c "ver" (Python 3.11). The
+# session warm-up below normally runs both before any test; this list covers a cache that is built later.
+_WINDOWS_VER = {'/c "ver"', '/c "command /c ver"', '/c "cmd /c ver"'}
+
+
+def _known_helper(executable, args) -> bool:
+    if isinstance(args, (list, tuple)) and args:
+        program = os.path.basename(os.fsdecode(executable or args[0]))
+        return (program in ("fc-list", "fc-list.exe") and len(args) <= 2
+                and all(str(a).startswith("--format=") for a in args[1:]))
+    if isinstance(args, str) and executable and os.path.basename(os.fsdecode(executable)).lower() == "cmd.exe":
+        command = args[len(executable):].strip() if args.lower().startswith(os.fsdecode(executable).lower()) else ""
+        return command in _WINDOWS_VER
+    return False
+
+
 def _audit(event, args):
     if event in ("socket.connect", "socket.sendto"):
         _check("connect to" if event == "socket.connect" else "send to", args[1])
@@ -173,6 +193,9 @@ def _audit(event, args):
         if event == "open" and _writes(args[1], args[2]) and not _write_allowed(args[0]):
             _refuse_runtime(f"write {args[0]!r}")
         elif event in _PROCESS_EVENTS and not RUNTIME["subprocess allowed"]:
+            if event == "subprocess.Popen" and _known_helper(args[0], args[1]):
+                RUNTIME["helpers"].append(repr(args[1]))
+                return
             _refuse_runtime(f"{event} {args[0]!r}")
 
 
@@ -192,7 +215,25 @@ def write_roots(tmp_path_factory):
     base = str(tmp_path_factory.getbasetemp().resolve())
     RUNTIME["write roots"][:] = [base, os.path.abspath(base)]
     os.environ["MPLCONFIGDIR"] = os.path.join(base, "matplotlib")
+    _warm_up()
     yield
+
+
+def _warm_up():
+    """Before the guard is armed (no test is running yet): load the libraries the tests use, so that the helper
+    programs they start once, on first use, run now. matplotlib builds its font cache in the session's temporary
+    folder (fc-list on Linux and macOS); platform asks Windows for its version once and keeps the answer."""
+    import importlib
+    import platform
+
+    platform.uname()
+    platform.platform()
+    for name in ("numpy", "pandas", "matplotlib", "matplotlib.font_manager", "joblib", "threadpoolctl", "sklearn",
+                 "simplydata"):
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            continue
 
 
 @pytest.fixture(autouse=True)

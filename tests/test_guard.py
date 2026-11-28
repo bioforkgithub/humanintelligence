@@ -125,3 +125,41 @@ def test_network_use_outside_any_test_fails_the_whole_run(tmp_path):
     assert "1 passed" in result.stdout
     assert result.returncode != 0
     assert "Network access or writes outside a test" in result.stdout
+
+
+CMD = r"C:\Windows\system32\cmd.exe"
+
+
+@pytest.mark.parametrize("executable, args", [
+    (None, ["fc-list", "--format=%{file}\n"]),
+    ("/usr/bin/fc-list", ["fc-list", "--format=%{file}\n"]),
+    (CMD, CMD + ' /c "ver"'),
+    (CMD, CMD + ' /c "cmd /c ver"'),
+])
+def test_the_two_known_helper_programs_are_allowed_and_recorded(executable, args):
+    before = len(conftest.RUNTIME["helpers"])
+    conftest._audit("subprocess.Popen", (executable, args, None, None))
+    assert conftest.RUNTIME["helpers"][before:] == [repr(args)]
+
+
+@pytest.mark.parametrize("executable, args", [
+    (None, ["fc-list", "--format=%{file}\n", "--extra"]),
+    (None, ["fc-list", "/etc/passwd"]),
+    (None, ["sh", "-c", "fc-list"]),
+    (None, [sys.executable, "-c", "pass"]),
+    (CMD, CMD + ' /c "dir"'),
+    (CMD, CMD + ' /c "ver & del notes.txt"'),
+    (r"C:\tools\other.exe", r'C:\tools\other.exe /c "ver"'),
+    (None, "fc-list"),
+])
+def test_any_other_process_is_still_refused(executable, args, expect_refusals):
+    with pytest.raises(conftest.RuntimeBlocked):
+        conftest._audit("subprocess.Popen", (executable, args, None, None))
+    expect_refusals["runtime"] = 1
+
+
+def test_the_windows_version_helper_runs_under_the_guard():
+    """What failed on Windows with Python 3.11: platform asks cmd.exe /c "ver" (elsewhere it returns at once)."""
+    import platform
+
+    assert len(platform._syscmd_ver()) == 3
